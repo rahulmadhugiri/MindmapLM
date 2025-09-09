@@ -1,0 +1,558 @@
+/* Reset and global styles */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  color: #333;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: contain;
+  touch-action: none;
+  overscroll-behavior: contain; /* prevent browser back/forward swipe */
+}
+
+/* App container */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+/* Canvas styles */
+.canvas {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  touch-action: none; /* Disable browser handling of all panning/zooming gestures */
+  cursor: grab;
+}
+
+.canvas-view {
+  touch-action: none;
+  overscroll-behavior: contain;
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  background-color: #FBFCFD;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+/* Transform container - this element gets transformed during pan/zoom */
+.transform-container {
+  position: absolute;
+  width: 10000px;
+  height: 10000px;
+  transform-origin: 0 0;
+  will-change: transform; /* Optimize for animations */
+}
+
+/* Card styles */
+
+/* Card styles (keep your existing base but remove header look) */
+.card {
+  position: absolute;
+  width: 300px;
+  min-height: 140px;
+  background-color: #FDFEFF;
+  border-radius: 15px;
+  border: 1px solid #E9EBF0;
+  padding: 16px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  transition: box-shadow 0.2s ease;
+}
+
+.card:hover { box-shadow: 0 0px 10px rgba(0,0,0,.05); }
+
+/* Title (top-left) */
+.card-title {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3b4556;
+  pointer-events: none;
+}
+
+/* Ellipsis actions (top-right, hover only) */
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  transition: opacity .15s ease;
+  gap: 8px;
+}
+
+.card:hover .card-actions { opacity: 1; }
+
+.icon-btn {
+  border: 0;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.icon-btn:hover { background: #f3f5f9; }
+
+/* Body area has top padding so title/ellipsis don’t overlap */
+.card-body {
+  padding-top: 34px;   /* leaves room for title/ellipsis */
+  padding-bottom: 28px;/* leaves room for footer */
+}
+
+/* Editable area */
+.editable {
+  outline: none;
+  border: 0;
+  width: 100%;
+  min-height: 48px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #2f3947;
+  cursor: text;
+  touch-action: auto;  /* allow text selection on touch */
+}
+
+/* Placeholder when editor is logically empty */
+.editable[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: #7a869a;
+}
+
+
+/* Footer (LLM name, bottom-left) */
+.card-footer {
+  position: absolute;
+  left: 16px;
+  bottom: 15px;
+  font-size: 12px;
+  color: #8a94a6;
+  background: transparent;
+  padding: 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.card-footer:hover {
+  background: #f3f5f9;
+}
+
+
+/* Outside (portal) menu */
+/* Base (out) state; in-state overrides below */
+.floating-menu {
+  position: fixed;
+  width: 220px;
+  max-height: 300px;
+  background: #fff;
+  border: 1px solid #E6EAF1;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(16,24,40,0.12);
+  padding: 6px;
+  z-index: 6000;
+
+  /* animation */
+  --dur: 150ms;
+  --slide-x: -8px; /* default; overridden by side-* class */
+  opacity: 0;
+  transform: translateX(var(--slide-x)) translateY(-4px) scale(0.98);
+  transition: opacity var(--dur) ease, transform var(--dur) ease;
+  overflow-y: auto;
+}
+
+/* When visible */
+.floating-menu.in {
+  opacity: 1;
+  transform: translateX(0) translateY(0) scale(1);
+}
+
+/* Direction: open on RIGHT => slide in from LEFT (toward anchor) */
+.floating-menu.side-right { --slide-x: -8px; }
+
+/* Direction: open on LEFT => slide in from RIGHT (toward anchor) */
+.floating-menu.side-left  { --slide-x: 8px; }
+
+/* Optional: users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .floating-menu { transition: none; transform: none !important; opacity: 1 !important; }
+}
+
+.menu-heading {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: #94a3b8;            /* subtle gray */
+  text-transform: none;      /* or uppercase if you prefer */
+  line-height: 1.2;
+}
+
+
+.menu-section { padding: 6px 0; }
+.menu-sep { height: 1px; background: #EEF1F6; margin: 4px 0; }
+.menu-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 14px;
+  color: #2f3947;
+}
+
+.menu-btn:hover { background: #f5f7fb; }
+
+/* icon sizing & color (Lucide uses currentColor for stroke) */
+.menu-btn svg {
+  width: 16px;
+  height: 16px;
+  color: #64748b;           /* slate-ish icon color */
+}
+.menu-btn:hover svg {
+  color: #0f172a;           /* darker on hover */
+}
+
+/* optional: lock icon column width so labels align */
+.menu-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+}
+
+/* Danger (Delete) item */
+.menu-btn--danger:hover {
+  color: #dc2626;              /* red text */
+}
+.menu-btn--danger:hover svg {
+  color: #dc2626;              /* red icon (Lucide uses currentColor) */
+}
+.menu-btn--danger:active {
+  background: #fecaca;         /* slightly deeper on press */
+}
+
+/* Optional: accessible focus ring */
+.menu-btn--danger:focus-visible {
+  outline: 2px solid #fecaca;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+
+/* Keep ellipsis visible while menu is open */
+.card.show-menu .card-actions { opacity: 1; }
+
+
+
+
+/* Optional: when current/active */
+.menu-btn--current .menu-label {
+  font-weight: 500;
+  color: #0f172a;          /* darker */
+}
+
+
+
+
+.floating-handle {
+  position: fixed;
+  border-radius: 999px;
+  background-color: #FDFEFF;
+  border: 1px solid #E9EBF0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5000;
+
+  transition: opacity 140ms ease, transform 140ms ease;
+  opacity: 0;
+  transform: translate(var(--dx), var(--dy)) scale(0.98);
+  cursor: crosshair;
+  width: 50px;
+  height: 50px;
+}
+
+/* once positioned, allow sliding between sides */
+.floating-handle.armed {
+  transition:
+    left 140ms ease, top 140ms ease,
+    opacity 140ms ease, transform 140ms ease;
+    
+}
+
+.floating-handle.in {
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+  
+}
+
+.floating-handle:hover { background: #f5f7fb; }
+
+.floating-handle svg {
+  width: 14px;
+  height: 14px;
+  color: #475569; /* slate-600 */
+}
+
+/* Slide directions */
+.floating-handle.side-right { --dx: -6px; --dy: 0; }
+.floating-handle.side-left  { --dx:  6px; --dy: 0; }
+.floating-handle.side-top   { --dx:  0;   --dy: 6px; }
+.floating-handle.side-bottom{ --dx:  0;   --dy:-6px; }
+
+
+
+
+
+
+/* Material Symbols styles */
+.material-symbols-outlined {
+  font-variation-settings:
+  'FILL' 0,
+  'wght' 400,
+  'GRAD' 0,
+  'opsz' 24;
+}
+
+/* Drag indicator styles */
+.drag-indicator {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  cursor: grab;
+  color: #666;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.8);
+  padding: 2px;
+  border-radius: 3px;
+}
+
+.card-content {
+  line-height: 1.4;
+  font-size: 16px;
+}
+
+
+/* tool dock (normal bar) */
+.dock {
+  width: 15%;                   /* current width */
+  height: 60px;
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #FDFEFF;
+  border: 1px solid #E9EBF0;
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+  z-index: 120;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+/* search bar (wider) */
+.dock-search {
+  width: 30%;                   /* make it wider than dock */
+  height: 60px;
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #FDFEFF;
+  border: 1px solid #E9EBF0;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+  z-index: 120;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+/* slide states */
+.dock--in        { opacity: 1; transform: translateX(-50%) translateY(0); }
+.dock--out       { opacity: 0; transform: translateX(-50%) translateY(110%); }      /* slides down */
+
+.dock-search--out{ opacity: 0; transform: translateX(-50%) translateY(110%); }      /* start off-canvas */
+.dock-search--in { opacity: 1; transform: translateX(-50%) translateY(0); }         /* slides up into place */
+
+/* buttons (reuse your style) */
+.bar-btn {
+  flex: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 42px; border: none; background: transparent; color: #374151;
+  border-radius: 8px; cursor: pointer;
+  transition: background .15s ease, color .15s ease, transform .06s ease;
+}
+.bar-btn:hover { background: #f3f5f9; color: #111827; }
+.bar-btn svg { width: 18px; height: 18px; }
+
+/* search bar internals */
+.dock-search-icon { width: 18px; height: 18px; color: #64748b; }
+.dock-search-input {
+  flex: 1; height: 38px; border: none; outline: none; background: transparent;
+  font-size: 14px; color: #111827;
+}
+.dock-search-input::placeholder { color: #94a3b8; }
+
+.dock-search-close {
+  width: 40px; height: 38px; border: none; background: transparent; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #374151;
+}
+.dock-search-close:hover { background: #f3f5f9; color: #111827; }
+.dock-search-close svg { width: 18px; height: 18px; }
+
+/* safe area */
+@supports (padding: max(0px)) {
+  .dock, .dock-search, .dock-chat { bottom: max(20px, env(safe-area-inset-bottom)); }
+}
+
+.dock--out, .dock-search--out, .dock-chat--out { pointer-events: none; }
+
+
+
+/* Chat panel: same width as search, taller */
+.dock-chat {
+  width: 35%;                 /* match .dock-search width */
+  height: 400px;              /* taller than search */
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: #FDFEFF; border: 1px solid #E9EBF0; border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.10);
+  display: flex; 
+  flex-direction: column;
+  z-index: 9000; 
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  /* allow canvas interactions under the shell */
+  pointer-events: none;
+}
+.dock-chat * { pointer-events: auto; } /* enable controls inside */
+
+/* slide states */
+.dock-chat--out { opacity: 0; transform: translateX(-50%) translateY(110%); }
+.dock-chat--in  { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Chat internals */
+.dock-chat-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px 6px 12px;
+}
+.dock-chat-icon { width: 18px; height: 18px; color: #64748b; margin-left: 10px; }
+.dock-chat-close {
+  margin-left: auto; width: 36px; height: 36px; border: none; background: transparent;
+  border-radius: 8px; color: #374151; cursor: pointer;
+}
+.dock-chat-close:hover { background: #f3f5f9; color: #111827; }
+.dock-chat-close svg { width: 18px; height: 18px; }
+
+/* messages area (scrollable) */
+.dock-chat-log {
+  flex: 1; overflow: auto;
+  padding: 0 12px; margin: 4px 0;
+}
+
+
+/* Make the editor center the first line */
+.chat-editor {
+  position: relative;
+  display: flex;
+  align-items: center;                 /* centers one-line + placeholder */
+  border: 1px solid #E6EAF1;
+  background: #fff;
+  border-radius: 25px;
+  padding: 12px 52px 12px 16px; 
+  margin: 16px;      /* room for send btn */
+}
+
+/* Textarea */
+.chat-editor-input {
+  width: 100%;
+  border: 0; outline: none; background: transparent;
+  font-size: 14px; line-height: 22px;
+  color: #0f172a;
+  resize: none; min-height: 22px; max-height: 132px; /* ~6 lines */
+  padding: 0; margin: 0; overflow: auto;
+}
+
+/* Send button default = centered vertically */
+.chat-editor-send {
+  position: absolute; right: 12px;
+  width: 30px; height: 30px; border-radius: 999px;
+  border: none; background: #3468ff; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  top: 50%; transform: translateY(-50%);
+}
+
+/* When multiline, dock bottom-right */
+.chat-editor[data-multi="1"] .chat-editor-send {
+  top: auto; bottom: 12px; transform: none;
+}
+
+/* Chat log messages */
+.chat-message {
+  margin: 5px 5px;
+}
+
+/* User input bubble */
+.chat-message.user {
+  border: 1px solid #E6EAF1;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: #fff;
+  font-size: 14px;
+  color: #111827;
+  max-width: 90%;
+}
+
+/* AI response */
+.chat-message.ai {
+  margin-top: 20px;
+  margin-left: 10px;
+  font-size: 14px;
+  color: #374151;
+  line-height: 1.5;
+  width: 88%;
+}
+
+
