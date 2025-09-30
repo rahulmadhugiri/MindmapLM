@@ -25,8 +25,8 @@ export const Draggable = ({ card, canvasTransform, onDragEnd }: Props) => {
     position: 'absolute',
     top: card.coordinates.y * scale,
     left: card.coordinates.x * scale,
-    width: 300,
-    height: 100,
+    width: 450,
+    height: 200,
     background: '#fff',
     borderRadius: 4,
     boxShadow: transform 

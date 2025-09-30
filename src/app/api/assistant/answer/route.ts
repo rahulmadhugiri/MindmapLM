@@ -16,13 +16,26 @@ import { deriveAgentGoals, embedCards, AgentGoal, cosineSimilarity, GoalExtracti
 import { proposeLayout, LayoutPlan } from "@/lib/assistant/layoutPlanner";
 
 function derivePlannerCaps(prompt: string) {
-  const dayMatch = prompt.match(/(\d+)\s*(day|days)/i);
-  const countFromPrompt = dayMatch ? Number.parseInt(dayMatch[1], 10) : undefined;
-  const baseCreates = countFromPrompt && Number.isFinite(countFromPrompt)
-    ? Math.min(Math.max(countFromPrompt, 4), 20)
-    : 10;
-  const maxCreates = baseCreates;
-  const maxActions = Math.max(30, maxCreates * 4 + 6);
+  // Extract explicit numbers from prompt (e.g., "7-day", "3 topics", "5 steps")
+  const dayMatch = prompt.match(/(\d+)\s*[-\s]*(day|days|step|steps|week|weeks|topic|topics|item|items)/i);
+  const weekMatch = prompt.match(/(\d+)\s*[-\s]*(week|weeks)/i);
+
+  let baseCreates = 5; // Default: conservative to encourage consolidation
+
+  if (weekMatch) {
+    // For weeks, assume days: 1 week = 7 days → 8 cards (1 parent + 7 days)
+    const weeks = Number.parseInt(weekMatch[1], 10);
+    baseCreates = weeks * 7 + 1;
+  } else if (dayMatch) {
+    // For explicit counts: N items → N+1 cards (1 parent + N children)
+    const count = Number.parseInt(dayMatch[1], 10);
+    baseCreates = count + 1;
+  }
+
+  // Cap creates to reasonable limits
+  const maxCreates = Math.min(Math.max(baseCreates, 3), 15); // Min 3, max 15
+  const maxActions = maxCreates * 3 + 10; // Each card needs ~2-3 actions (create + edit + link)
+
   return { MAX_ACTIONS: maxActions, MAX_CREATES: maxCreates };
 }
 
@@ -339,75 +352,8 @@ async function prepareLayoutActions(layout: LayoutPlan, map: { cards?: any[] }, 
     }
   }
 
-  const resolveId = (placeholder: string) => mapping.get(placeholder) || placeholder;
-
-  const computePositions = () => {
-    const nodes = layout.cards.map(card => card.id);
-    const incomingCount = new Map<string, number>();
-    for (const node of nodes) incomingCount.set(node, 0);
-    for (const card of layout.cards) {
-      for (const target of card.linkTo || []) {
-        if (!incomingCount.has(target)) incomingCount.set(target, 0);
-        incomingCount.set(target, (incomingCount.get(target) || 0) + 1);
-      }
-    }
-
-    const queue: string[] = [];
-    for (const node of nodes) {
-      if ((incomingCount.get(node) || 0) === 0) queue.push(node);
-    }
-    if (!queue.length) queue.push(nodes[0]);
-
-    const levels = new Map<string, number>();
-    const visited = new Set<string>();
-    const graph = new Map<string, string[]>();
-    for (const card of layout.cards) {
-      graph.set(card.id, (card.linkTo || []).slice());
-    }
-
-    while (queue.length) {
-      const node = queue.shift()!;
-      visited.add(node);
-      const level = levels.get(node) ?? 0;
-      levels.set(node, level);
-      for (const child of graph.get(node) || []) {
-        const nextLevel = Math.max(levels.get(child) ?? 0, level + 1);
-        levels.set(child, nextLevel);
-        if (!visited.has(child)) queue.push(child);
-      }
-    }
-
-    for (const node of nodes) {
-      if (!levels.has(node)) levels.set(node, 0);
-    }
-
-    const layers = new Map<number, string[]>();
-    for (const [node, level] of levels.entries()) {
-      if (!layers.has(level)) layers.set(level, []);
-      layers.get(level)!.push(node);
-    }
-
-    const spacingX = 520;
-    const spacingY = 360;
-    const positions = new Map<string, { x: number; y: number }>();
-    const sortedLevels = Array.from(layers.keys()).sort((a, b) => a - b);
-    sortedLevels.forEach((level, idx) => {
-      const layerNodes = layers.get(level)!;
-      layerNodes.sort();
-      const width = (layerNodes.length - 1) * spacingX;
-      const startX = -width / 2;
-      layerNodes.forEach((node, colIdx) => {
-        positions.set(node, {
-          x: Math.round(startX + colIdx * spacingX),
-          y: Math.round(idx * spacingY),
-        });
-      });
-    });
-    return positions;
-  };
-
-  const positions = computePositions();
   const actions: any[] = [];
+  const resolveId = (placeholder: string) => mapping.get(placeholder) || placeholder;
 
   for (const card of layout.cards) {
     const mapped = mapping.get(card.id);
@@ -415,13 +361,10 @@ async function prepareLayoutActions(layout: LayoutPlan, map: { cards?: any[] }, 
       const linkTargets = (card.linkTo || []).map(resolveId).filter(Boolean);
       let nearId = linkTargets.find(id => id && !PLACEHOLDER_REGEX.test(id));
       if (!nearId && linkTargets.length) nearId = linkTargets[0];
-      const pos = positions.get(card.id) || { x: 0, y: 0 };
       actions.push({
         op: "create_card",
         text: card.title,
         nearCardId: nearId,
-        x: pos.x,
-        y: pos.y,
       });
     }
   }
@@ -511,29 +454,8 @@ export async function POST(req: Request) {
       console.warn("proposeLayout failed", err);
     }
 
-    let layoutPreparation = null as null | { actions: any[]; mapping: Map<string, string>; newPlaceholders: string[] };
-    let layoutMapping = new Map<string, string>();
-    if (layoutPlan) {
-      layoutPreparation = await prepareLayoutActions(layoutPlan, map, embeddings);
-      layoutMapping = new Map(layoutPreparation.mapping);
-      if (layoutPreparation.actions.length) {
-        const beforeCards = Array.isArray(map.cards) ? [...map.cards] : [];
-        const layoutSim = simulateOnShadow(map, layoutPreparation.actions);
-        if (!layoutSim.ok) {
-          console.warn("layout simulation failed", layoutSim.errors);
-        } else {
-          map = layoutSim.next;
-          cardsList = Array.isArray(map.cards) ? map.cards : [];
-          await refreshEmbeddings(map, (layoutSim.touchedCardIds || []).map((id: any) => String(id)), embeddings);
-          layoutMapping = finalizeLayoutMapping(layoutPlan, layoutMapping, layoutPreparation.newPlaceholders, beforeCards, cardsList);
-          embeddings = await embedCards(cardsList);
-        }
-      }
-    }
-
     if (layoutPlan) {
       const layoutGoals = layoutPlan.cards.map((card, idx) => {
-        const resolved = layoutMapping.get(card.id);
         const description = `Ensure structured card for ${card.title}`;
         const required: string[] = [`Card covers: ${card.summary}`];
         if (card.linkTo && card.linkTo.length) {
@@ -542,7 +464,7 @@ export async function POST(req: Request) {
         return {
           id: `layout-${idx + 1}`,
           description,
-          targetCardIds: resolved ? [resolved] : (card.reuse || []).map(String),
+          targetCardIds: (card.reuse || []).map(String),
           requiredOutcomes: required,
         } as AgentGoal;
       });
@@ -551,18 +473,17 @@ export async function POST(req: Request) {
 
     const requirementCache = new Map<string, number[]>();
     const initialGoalSummaryParts: string[] = [];
-    let layoutSummary = "";
-    let layoutGuidance = "";
-
+    const layoutGuidance = layoutPlan
+      ? layoutPlan.cards
+          .map(card => {
+            const links = card.linkTo && card.linkTo.length ? ` → ${card.linkTo.join(", ")}` : "";
+            const reuse = card.reuse && card.reuse.length ? ` (reuse ${card.reuse.join(", ")})` : "";
+            return `${card.id}: ${card.title}${links}${reuse}`;
+          })
+          .join("\n")
+      : "";
     if (layoutPlan) {
-      layoutSummary = layoutPlan.cards.map(card => `${card.id}: ${card.title}`).join(" | ");
-      layoutGuidance = layoutPlan.cards
-        .map(card => {
-          const links = card.linkTo && card.linkTo.length ? ` → ${card.linkTo.join(', ')}` : '';
-          const reuse = card.reuse && card.reuse.length ? ` (reuse ${card.reuse.join(', ')})` : '';
-          return `${card.id}: ${card.title}${links}${reuse}`;
-        })
-        .join('\n');
+      const layoutSummary = layoutPlan.cards.map(card => `${card.id}: ${card.title}`).join(" | ");
       if (layoutSummary) initialGoalSummaryParts.push(`Layout: ${layoutSummary}`);
     }
     if (goals.length) {
@@ -654,7 +575,24 @@ export async function POST(req: Request) {
       });
 
       const rawPlan = await askLLM(model, system, plannerUser);
+
+      // 🔍 DEBUG: Log raw LLM output to diagnose parsing issues
+      console.log("=".repeat(80));
+      console.log(`ITERATION ${iteration + 1} - RAW LLM OUTPUT:`);
+      console.log("=".repeat(80));
+      console.log(rawPlan);
+      console.log("=".repeat(80));
+
       let plan = compilePlan(rawPlan);
+
+      // 🔍 DEBUG: Log compiled plan
+      if (plan) {
+        console.log(`✅ Compiled plan with ${plan.actions.length} actions`);
+        console.log("First 3 actions:", JSON.stringify(plan.actions.slice(0, 3), null, 2));
+      } else {
+        console.log("❌ Failed to compile plan from LLM output");
+      }
+
       const iterationRecord: {
         iteration: number;
         contextIds: string[];
@@ -778,7 +716,7 @@ If you cannot produce a valid plan, return an empty \`\`\`json { "turnId":"<uuid
       return NextResponse.json({
         success: false,
         error: "Planner could not produce an actionable plan after iterative attempts.",
-        debug: { iterations: iterationDebug, goals, goalExtractionRaw: goalResult.raw, layoutPlan, layoutMapping: Object.fromEntries(layoutMapping) },
+        debug: { iterations: iterationDebug, goals, goalExtractionRaw: goalResult.raw, layoutPlan },
       }, { status: 200 });
     }
 
@@ -793,7 +731,7 @@ If you cannot produce a valid plan, return an empty \`\`\`json { "turnId":"<uuid
       appliedActions: totalActions,
       iterations: iterationDebug.length,
       satisfied: instructionSatisfied,
-      debug: { iterations: iterationDebug, goals, goalExtractionRaw: goalResult.raw, layoutPlan, layoutMapping: Object.fromEntries(layoutMapping) }
+      debug: { iterations: iterationDebug, goals, goalExtractionRaw: goalResult.raw, layoutPlan }
     });
   } catch (err: any) {
     // surface details for now (you can redact later)

@@ -1,0 +1,624 @@
+This session is being continued from a previous conversation that ran out of context. The conversation is summarized below:
+Analysis:
+Let me chronologically analyze this conversation to capture all details:
+
+1. **Initial Context**: User showed me their `/src/lib/assistant/commit.ts` file and described the concept - an LLM-powered mindmap system where the LLM handles orchestration, planning, etc.
+
+2. **User's Vision**: They provided a detailed spec for a system that works like:
+   - User asks something → `/api/assistant/answer` pulls embeddings with focus-biased context
+   - LLM produces typed plan (ACTIONS DSL)
+   - Simulate on shadow copy
+   - Commit changes atomically to Firestore
+   - Queue re-embeddings
+
+3. **System Architecture Provided**: User gave complete pseudo-code for:
+   - Step 0-10 covering types, focus bias, retrieval, planning, compilation, simulation, commit
+   - They wanted focus-biased context using behavior tracking (last 10 events + live flags)
+   - Shadow simulation with validation before commit
+   - One repair attempt if simulation fails
+
+4. **Initial Request**: "Can you please go through my whole codebase and help me get it to a state where its what I want?"
+
+5. **My Initial Analysis**: Found the system was already substantially implemented but had issues:
+   - Re-embedding queue was a no-op
+   - Some complexity that might cause issues
+   - Created `.env.example`, `SYSTEM_STATUS.md`
+
+6. **First Major Issue - System Broken**: User reported getting 14 cards for "week-long Flutter course" instead of expected 8. Terminal showed:
+   - Empty card content: `Creating card with content: ""`
+   - Undefined card IDs: `Warning: link_cards 'to' card undefined`
+   - Raw LLM output looked perfect but compiled actions had empty text fields
+
+7. **User's Key Insight**: "The experience just feels really off and not like how Cursor would do it right?"
+
+8. **My Response - Cursor-Like Improvements**:
+   - Rewrote planner prompt to emphasize consolidation over fragmentation
+   - Updated budget detection to be smarter (7-day = 8 cards not 14+)
+   - Changed model from gpt-4o-mini to gpt-4o for better reasoning
+   - Created `CURSOR_MODE_IMPROVEMENTS.md`
+
+9. **Critical Bug Found**: User provided terminal output showing the parsing bug:
+   ```
+   Raw: create_card id=C1 text="Introduction to Flutter"
+   Compiled: {"op":"create_card","id":"C1","text":""}
+   ```
+
+10. **Root Cause Identified**: In `planCompiler.ts`, the line `ln.split(/\s+/, 2)` was only splitting into 2 parts, so:
+    - `create_card id=C1 text="..."` became:
+    - verb = `create_card`
+    - rest = `id=C1` (missing everything after!)
+
+11. **Fix Applied**: Changed to:
+    ```javascript
+    const firstSpaceIdx = ln.indexOf(' ');
+    const verb = ln.substring(0, firstSpaceIdx);
+    const rest = ln.substring(firstSpaceIdx + 1).trim();
+    ```
+
+12. **User Reported Success BUT Three New Issues**:
+    - **Issue 1**: Formatting showed literal `\n` instead of line breaks
+    - **Issue 2**: Links showing as "undefined"
+    - **Issue 3**: Card dragging - cards snap back to original position when dragging another card
+
+13. **My Fixes for Issues 1-3**:
+    - Issue 1: Added `.replace(/\\n/g, '\n')` in `simulate.ts`
+    - Issue 2: Updated marked.js renderer to handle token object API
+    - Issue 3: Stopped animations when drag starts in `handleCardMouseDown`
+
+14. **User Insisted**: "The formatting is still looking whack... and on top of that, the whacky UX behavior is still happening"
+
+15. **User's Deeper Insight**: "Can you look way more deeper into the UX issue, i think its bc Ive set it up so that the cards can't overlap and when they start to overlap when Im dragging them around, they basically start all spazzing out"
+
+16. **Deep Dive Into Dragging Bug**: Found the real root cause:
+    - Lines 1449-1482: "SMOOTH NEIGHBOR PUSHING" code
+    - During drag, it detected overlaps and animated other cards away
+    - Those animations triggered `setCards()` which caused React re-renders
+    - This created infinite feedback loop causing spazzing
+
+17. **Comprehensive Dragging Fix Applied**:
+    - Disabled collision detection during manual drag (lines 1449-1452)
+    - Kill all animations on drag start (lines 1409-1414)
+    - Block animation loop during drag (lines 166-175)
+    - Stop animation cleanly on drag end (lines 1514-1537)
+    - Created `DRAGGING_FIX.md` documentation
+
+18. **Current Request**: User wants to make the content formatting beautiful like ChatGPT/Perplexity/Notion:
+    - Notion-style blocks (todo lists, callouts, toggles, quotes, dividers)
+    - Footer should stay at bottom of card, not bottom of content
+    - Cards should overflow by default so expanding actually reveals hidden content
+
+Key technical patterns:
+- React/Next.js 15 with App Router
+- Firebase Admin SDK for server-side operations
+- Pinecone for vector retrieval with focus-biased re-ranking
+- Shadow simulation pattern for validation before commit
+- ACTIONS DSL parsing with regex
+- Animation system using RAF with spring physics
+- Markdown rendering with marked.js and DOMPurify
+
+Summary:
+## 1. Primary Request and Intent
+
+The user is building an **LLM-powered mindmap system** (like Cursor but for general productivity) where:
+- Users ask questions in natural language
+- An LLM orchestrates planning and execution
+- Changes are applied atomically to a visual mindmap
+- The system uses focus-biased context retrieval and iterative planning with repair
+
+**Initial Request**: "Go through my whole codebase and help me get it to a state where its what I want"
+
+**Subsequent Requests**:
+1. Fix the system that was creating 14 cards instead of 8 for "week-long course"
+2. Make it work like Cursor - consolidated, clean, hierarchical
+3. Fix empty card content and undefined card IDs
+4. Fix markdown formatting showing literal `\n` and broken links
+5. Fix card dragging that was "spazzing out" due to collision detection
+6. **CURRENT REQUEST**: Make content formatting beautiful like Notion/Perplexity with:
+   - Notion-style blocks (todos, callouts, toggles, quotes, dividers)
+   - Footer at bottom of card (not content)
+   - Cards overflow by default (expand to reveal hidden content)
+
+## 2. Key Technical Concepts
+
+- **Next.js 15** with App Router (React 19)
+- **Firebase Admin SDK** for server-side Firestore operations
+- **Pinecone** vector database for semantic search
+- **OpenAI API** (gpt-4o, text-embedding-3-small)
+- **Focus-biased retrieval**: Re-ranking with `score' = α·cosine + β·focus + γ·graph`
+- **Shadow simulation pattern**: Validate plans on copy before committing
+- **ACTIONS DSL**: Custom command language for LLM plans
+- **Atomic batch commits**: All changes in single Firestore transaction
+- **Behavior tracking**: Last 10 events + live card flags for context
+- **Spring physics animations**: RAF-based animation loop with velocity/damping
+- **Collision detection**: MTV (Minimum Translation Vector) for card placement
+- **Markdown rendering**: marked.js + DOMPurify for rich content
+- **Iterative repair loop**: Max 3 iterations with goal verification
+
+## 3. Files and Code Sections
+
+### `/src/lib/assistant/planCompiler.ts`
+**Why Important**: Parses LLM output from ACTIONS DSL or JSON into executable operations.
+
+**Critical Bug Fix** (lines 141-153):
+```javascript
+// OLD (BROKEN):
+const [verb, restRaw] = ln.split(/\s+/, 2); // Only gets first 2 parts!
+
+// NEW (FIXED):
+const firstSpaceIdx = ln.indexOf(' ');
+if (firstSpaceIdx === -1) continue;
+const verb = ln.substring(0, firstSpaceIdx);
+const rest = ln.substring(firstSpaceIdx + 1).trim(); // Gets EVERYTHING after verb
+const args = parseArgs(rest);
+```
+
+**Added delete_card support** (line 4, 199-201):
+```javascript
+const ACTION_LINE = /^(create_card|edit_card|link_cards|move_card|style_card|set_model|delete_card)\b/i;
+
+case "delete_card":
+  actions.push({ op: "delete_card", cardId: String(args.cardId) });
+  break;
+```
+
+### `/src/lib/assistant/simulate.ts`
+**Why Important**: Executes plans on shadow copy, validates before commit.
+
+**Newline Fix** (lines 182-188):
+```javascript
+// Fix escaped newlines: convert \\n to actual newlines
+if (typeof op.newAnswer === "string") {
+  c.answer = op.newAnswer.replace(/\\n/g, '\n');
+}
+if (typeof op.newText === "string") {
+  c.text = op.newText.replace(/\\n/g, '\n');
+}
+```
+
+**Added delete_card operation** (lines 288-309):
+```javascript
+case "delete_card": {
+  const cardId = String(op.cardId);
+  const c = byId.get(cardId);
+  if (!c) {
+    if (!isTempId(op.cardId)) errors.push(`delete_card: missing ${op.cardId}`);
+    break;
+  }
+  // Remove card from array
+  const cardIndex = next.cards.findIndex(card => String(card.id) === cardId);
+  if (cardIndex !== -1) {
+    next.cards.splice(cardIndex, 1);
+    byId.delete(cardId);
+    touchedCards.add(cardId);
+  }
+  // Remove all edges connected to this card
+  next.edges = next.edges.filter((e: any) => {
+    const shouldRemove = String(e.from) === cardId || String(e.to) === cardId;
+    if (shouldRemove) touchedEdges.add(String(e.id));
+    return !shouldRemove;
+  });
+  break;
+}
+```
+
+### `/src/lib/assistant/prompt.ts`
+**Why Important**: Instructs LLM on how to generate plans.
+
+**Rewritten for Cursor-like behavior** (lines 18-50):
+```javascript
+**Core Principles (like Cursor AI):**
+1. **Consolidate, don't fragment**: Create ONE card with rich content instead of many small cards
+2. **Edit > Create > Delete**: Update existing cards when possible, delete outdated/redundant cards
+3. **Hierarchical thinking**: Parent card → child cards → grandchild cards (if needed)
+4. **Rich markdown**: Each card's "answer" field should have detailed, well-formatted content
+5. **Clean up**: If user asks to "remove" or "get rid of" content, use delete_card instead of just clearing text
+
+**Card Structure:**
+- `text`: Short title (3-8 words)
+- `answer`: Full markdown content with:
+  - Headings: Use ### (h3) or #### (h4), NEVER # or ## (too large for cards)
+  - Links: [text](url) for clickable links (e.g., Google Maps, docs, etc.)
+  - Lists: bullets (-) or numbered (1.)
+  - Bold: **text** for emphasis
+  - Code: `inline` or ```block```
+  - Line breaks: \n for readability
+```
+
+**Example patterns added** (lines 52-75):
+```javascript
+"Plan 7-day Tokyo trip" → 8 cards:
+```actions
+create_card id=C1 text="Tokyo - 7 Day Plan"
+edit_card cardId=C1 newAnswer="""### Overview\nWeek-long journey exploring Tokyo's culture, food, and landmarks."""
+create_card id=C2 text="Day 1: Arrival" nearCardId=C1 side=bottom
+edit_card cardId=C2 newAnswer="""### Day 1 Schedule\n- **9am**: Land at [Narita Airport](https://maps.google.com)\n- **12pm**: Check into hotel\n- **3pm**: Explore Shibuya"""
+link_cards from=C1 to=C2
+(repeat for days 2-7)
+```
+```
+
+### `/src/lib/assistant/router.ts`
+**Why Important**: Selects appropriate model for task type.
+
+**Changed to gpt-4o** (lines 4-9):
+```javascript
+export function pickModel(task: TaskKind) {
+  // Use gpt-4o for all planning tasks to get better consolidation and reasoning
+  if (task === "synth") return "gpt-4o";
+  if (task === "layout") return "gpt-4o";  // Changed from mini to full for better planning
+  return "gpt-4o";  // Default to gpt-4o for quality
+}
+```
+
+### `/src/app/api/assistant/answer/route.ts`
+**Why Important**: Main orchestrator for assistant system.
+
+**Improved budget detection** (lines 18-40):
+```javascript
+function derivePlannerCaps(prompt: string) {
+  // Extract explicit numbers from prompt (e.g., "7-day", "3 topics", "5 steps")
+  const dayMatch = prompt.match(/(\d+)\s*[-\s]*(day|days|step|steps|week|weeks|topic|topics|item|items)/i);
+  const weekMatch = prompt.match(/(\d+)\s*[-\s]*(week|weeks)/i);
+
+  let baseCreates = 5; // Default: conservative to encourage consolidation
+
+  if (weekMatch) {
+    // For weeks, assume days: 1 week = 7 days → 8 cards (1 parent + 7 days)
+    const weeks = Number.parseInt(weekMatch[1], 10);
+    baseCreates = weeks * 7 + 1;
+  } else if (dayMatch) {
+    // For explicit counts: N items → N+1 cards (1 parent + N children)
+    const count = Number.parseInt(dayMatch[1], 10);
+    baseCreates = count + 1;
+  }
+
+  // Cap creates to reasonable limits
+  const maxCreates = Math.min(Math.max(baseCreates, 3), 15); // Min 3, max 15
+  const maxActions = maxCreates * 3 + 10; // Each card needs ~2-3 actions
+  return { MAX_ACTIONS: maxActions, MAX_CREATES: maxCreates };
+}
+```
+
+**Added debug logging** (lines 579-594):
+```javascript
+const rawPlan = await askLLM(model, system, plannerUser);
+
+// 🔍 DEBUG: Log raw LLM output to diagnose parsing issues
+console.log("=".repeat(80));
+console.log(`ITERATION ${iteration + 1} - RAW LLM OUTPUT:`);
+console.log("=".repeat(80));
+console.log(rawPlan);
+console.log("=".repeat(80));
+
+let plan = compilePlan(rawPlan);
+
+// 🔍 DEBUG: Log compiled plan
+if (plan) {
+  console.log(`✅ Compiled plan with ${plan.actions.length} actions`);
+  console.log("First 3 actions:", JSON.stringify(plan.actions.slice(0, 3), null, 2));
+} else {
+  console.log("❌ Failed to compile plan from LLM output");
+}
+```
+
+### `/src/lib/md.js`
+**Why Important**: Renders markdown with sanitization.
+
+**Fixed link rendering for modern marked.js** (lines 7-13):
+```javascript
+const renderer = new marked.Renderer();
+renderer.link = ({ href, title, text }) => {
+  // Handle both old and new marked.js API (token object vs arguments)
+  const safeHref = href || '#';
+  const safeTitle = title ? ` title="${title}"` : "";
+  const safeText = text || href || 'link';
+  return `<a href="${safeHref}"${safeTitle} target="_blank" rel="noopener noreferrer">${safeText}</a>`;
+};
+```
+
+### `/src/app/page.js`
+**Why Important**: Main frontend component with canvas, cards, dragging.
+
+**Critical Dragging Fixes**:
+
+**1. Kill animations on drag start** (lines 1409-1414):
+```javascript
+// ✅ STOP ALL ANIMATIONS when user starts dragging
+animRef.current.forEach((animState, cardId) => {
+  animState.active = false;
+  animState.vx = 0;
+  animState.vy = 0;
+});
+```
+
+**2. Disabled collision during manual drag** (lines 1449-1452):
+```javascript
+// ❌ DISABLED: Collision detection during manual drag
+// Users should be able to overlap cards freely when dragging manually
+// Collision avoidance only happens when AI places cards
+// (This was causing the "spazzing" behavior)
+```
+
+**3. Block animation loop during drag** (lines 166-175):
+```javascript
+// Throttle react state commits
+const now = performance.now();
+if (now - lastCommitAtRef.current >= COMMIT_MS) {
+  // ⚠️ Don't update positions if user is actively dragging
+  if (!isDraggingRef.current) {
+    setCards(prev => prev.map(c => {
+      const s = animRef.current.get(c.id);
+      if (s && (s.active || (Math.abs(c.x - s.x) > 0.01 || Math.abs(c.y - s.y) > 0.01))) {
+        return { ...c, x: s.x, y: s.y };
+      }
+      return c;
+    }));
+  }
+  lastCommitAtRef.current = now;
+}
+```
+
+**4. Clean drag end** (lines 1514-1537):
+```javascript
+setCards(prev => prev.map(c => {
+  if (c.id === id) {
+    // Stop any animation for this card
+    const animState = animRef.current.get(id);
+    if (animState) {
+      animState.active = false;
+      animState.x = finalX;
+      animState.y = finalY;
+      animState.tx = finalX;
+      animState.ty = finalY;
+      animState.vx = 0;
+      animState.vy = 0;
+    }
+
+    return {
+      ...c,
+      x: finalX,
+      y: finalY,
+      homeX: finalX, // ✅ commit as new home position
+      homeY: finalY
+    };
+  }
+  return c;
+}));
+```
+
+### `/src/lib/assistant/commit.ts`
+**Why Important**: Handles atomic Firestore commits and re-embedding queue.
+
+**Implemented re-embedding queue** (lines 35-59):
+```javascript
+export async function queueReembeddings(userId: string, mapId: string, cardIds: string[]) {
+  if (!cardIds || cardIds.length === 0) return;
+
+  try {
+    // Call the graph-embeddings API to update embeddings for changed cards
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ||
+                    (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
+
+    // Fire-and-forget: Don't await, just trigger the update
+    fetch(`${baseUrl}/api/graph-embeddings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId,
+        mindmapId: mapId,
+        cardIds
+      }),
+    }).catch(err => {
+      console.warn("Background embedding update failed (non-critical):", err);
+    });
+  } catch (err) {
+    console.warn("Failed to queue re-embeddings:", err);
+  }
+}
+```
+
+### `/src/lib/assistant/planTypes.ts`
+**Why Important**: TypeScript definitions for plan operations.
+
+**Added DeleteCardOp** (lines 98-110):
+```typescript
+export type DeleteCardOp = {
+  op: "delete_card";
+  cardId: CardId;
+};
+
+export type Op =
+  | CreateCardOp
+  | EditCardOp
+  | MoveCardOp
+  | LinkCardsOp
+  | StyleCardOp
+  | SetModelOp
+  | DeleteCardOp;
+```
+
+### `/src/app/api/graph-embeddings/route.ts`
+**Why Important**: Background embedding updates for changed cards.
+
+**Added cardIds filtering** (lines 36, 109, 135-139):
+```typescript
+type RequestBody = {
+  userId: string;
+  mindmapId?: string;
+  mindmapIds?: string[];
+  cardIds?: string[];  // Optional: specific cards to update
+  updatePinecone?: boolean;
+  mode?: "single" | "batch" | "check";
+};
+
+// If cardIds is provided, filter to only those cards
+let cardsToProcess = data.cards ?? [];
+if (cardIds && cardIds.length > 0) {
+  const cardIdSet = new Set(cardIds.map(id => String(id)));
+  cardsToProcess = cardsToProcess.filter((card: any) => cardIdSet.has(String(card.id)));
+}
+```
+
+## 4. Errors and Fixes
+
+### Error 1: Empty Card Content
+**Description**: LLM output had perfect text but compiled actions had empty `text` fields:
+```
+Raw: create_card id=C1 text="Introduction to Flutter"
+Compiled: {"op":"create_card","id":"C1","text":""}
+```
+
+**Root Cause**: In `planCompiler.ts`, `ln.split(/\s+/, 2)` only split into 2 parts, so it got `create_card` and `id=C1` but lost everything after.
+
+**Fix**: Changed to substring approach to capture entire argument string after verb.
+
+**User Feedback**: User provided terminal output showing the exact issue, which helped pinpoint the bug.
+
+### Error 2: Literal `\n` in Card Content
+**Description**: Markdown showing `\n` as text instead of line breaks.
+
+**Root Cause**: LLM outputting `\\n` (escaped) which JSON parser kept as literal string.
+
+**Fix**: Added `.replace(/\\n/g, '\n')` in `simulate.ts` when setting `newAnswer` and `newText`.
+
+**User Feedback**: "Formatting is still looking whack, its got \n in the middle of the text"
+
+### Error 3: Links Showing "undefined"
+**Description**: Clickable links rendering as `undefined` text.
+
+**Root Cause**: Modern marked.js API changed from passing `(href, title, text)` as arguments to passing single token object `{ href, title, text }`.
+
+**Fix**: Updated `renderer.link` to destructure from object and provide safe defaults.
+
+### Error 4: Cards Spazzing During Drag
+**Description**: "When I drag cards around, they start spazzing out and snapping back."
+
+**Root Cause**: Collision detection system was:
+1. Detecting overlaps during drag
+2. Animating other cards away with `animateTo()`
+3. Those animations calling `setCards()` → React re-render
+4. Re-render resetting dragged card position
+5. Creating infinite feedback loop
+
+**Fix**: 
+- Disabled collision detection entirely during manual drag
+- Kill all animations when drag starts
+- Block animation loop from calling `setCards()` during drag
+- Clean animation state on drag end
+
+**User Feedback**: "I think its bc Ive set it up so that the cards can't overlap and when they start to overlap when Im dragging them around, they basically start all spazzing out" - This was the key insight that led to finding the real bug.
+
+### Error 5: Over-fragmentation (14 cards instead of 8)
+**Description**: "week-long Flutter course" created 14 cards instead of expected 8.
+
+**Root Cause**: 
+- Prompt was too verbose and confusing
+- Budget detection defaulted to 10 cards
+- LLM creating duplicate cards for content
+
+**Fix**:
+- Rewrote prompt with clear Cursor-like principles
+- Added explicit examples showing "7-day = 8 cards (1 parent + 7 days)"
+- Improved budget detection to parse weeks/days from prompt
+- Changed from gpt-4o-mini to gpt-4o for better reasoning
+
+**User Feedback**: "The experience just feels really off and not like how Cursor would do it right?"
+
+## 5. Problem Solving
+
+### Problem: Building Cursor-like Experience for Mindmaps
+**Solution**: 
+- Rewrote prompts to emphasize consolidation over fragmentation
+- Smart budget detection based on prompt content
+- Better model selection (gpt-4o vs mini)
+- Examples showing expected card structure
+
+### Problem: Plan Compilation Failing
+**Solution**:
+- Fixed parser to capture full argument strings
+- Added debug logging to see raw LLM output vs compiled plan
+- Improved error messages
+
+### Problem: Manual Dragging Interfering with Animations
+**Solution**:
+- Separated manual drag mode from AI placement mode
+- Disabled all collision/animation during manual operations
+- Users get full control when dragging
+- AI still uses collision avoidance when placing cards
+
+### Ongoing: Improving Visual Presentation
+**Current Focus**: Making content look like Notion/Perplexity with rich blocks
+
+## 6. All User Messages
+
+1. "I think my code is pretty broken... You can almost think of it like Cursor but instead of coding, it's a general purpose productivity tool."
+
+2. "Idk the experience just feels really off and not like how Cursor would do it right? For example, why is it showing 14 different cards when the prompt was: 'Im teaching a course on Flutter for Beginners, its going to be a week long, help me plan what im going teach each day'"
+
+3. "idk if this helps in any way? Also we should try and use the LLM bc we can make as many calls per prompt as needed, instaed of relying on regex or some sort of rule based hueristics: [provided terminal output showing parsing bug]"
+
+4. "Okay i htink its working but three big issues im noticing: 
+   1. When I say to get rid of stuff or rearrange stuff, it sort of just removes the contnet on the card but that empty card still stays there
+   2. There's this weird UI thing where if I try to drag a card and move it somewhere else, it almost feels like its glued to its original positino and just springs right back there
+   3. The formatting might be a little off, seeing it like this on the cards for example (see photo)"
+
+5. "✅ Compiled plan with 11 actions... [terminal output] Formatting is still looking whack, its got \n in the middle of the text and all links are showing undefined, and on top of that, the whacky UX behavior is still happening."
+
+6. "Can you look way more deeper into the UX issue, i think its bc Ive set it up so that the cards can't overlap and when they start to overlap when Im dragging them around, they basically start all spazzing out and its hard to drag and move anything in the mindmap"
+
+7. "This is perfect! Now can we adjust the way the content is formatted, I was thinking of making it more elegant looking almost like ChatGPT or Perplexity or even Notion. Perplexity and Notion have truly beautiful waya of presenting the info... Maybe we could have the blocks the way Notion has blocks... Other thing.. for the footer, can we make it where it stays at the bottom of the card rather than at the bottom of the content? Also lets make it so that every card's content goes beyond the card's height when its in the collapsed state"
+
+## 7. Pending Tasks
+
+1. **Create Notion-style block components**:
+   - Todo checkboxes
+   - Callouts (info, warning, success, error)
+   - Toggle lists (collapsible sections)
+   - Quotes
+   - Dividers
+   - Code blocks with syntax highlighting
+
+2. **Update markdown renderer** to parse and render custom block syntax
+
+3. **Fix footer positioning** to stay at bottom of card container, not content
+
+4. **Implement content overflow**: All cards should show truncated content in collapsed state
+
+5. **Update LLM prompt** to teach it about available block types and when to use them
+
+## 8. Current Work
+
+**Immediately before summary request**, I was starting to work on the Notion-style formatting improvements. Specifically:
+
+The user's most recent message stated:
+> "This is perfect! Now can we adjust the way the content is formatted, I was thinking of making it more elegant looking almost like ChatGPT or Perplexity or even Notion. Perplexity and Notion have truly beautiful waya of presenting the info and I was thinking we could do something very beautiful with the layout of the content bc right now it just looks like a basic HTML setup. Maybe we could have the blocks the way Notion has blocks and then the planner can use any of the blocks it thinks would be helpful within each card, bc that way the cards can have to-do lists, headings, bulleted list, numbered list, toggle list, quote, divider, callouts, etc.. right?
+>
+> Other thing.. for the footer, can we make it where it stays at the bottom of the card rather than at the bottom of the content? Also lets make it so that every card's content goes beyond the card's height when its in the collapsed state so that way opening up the cards actually makes sense for each card"
+
+I had just created a todo list tracking these tasks:
+- Create Notion-style block components (todo, callout, toggle, quote, divider) - IN PROGRESS
+- Update markdown renderer to support rich blocks - PENDING
+- Fix footer to stay at bottom of card, not content - PENDING
+- Make all cards overflow by default (show more when expanded) - PENDING
+- Update LLM prompt to use rich block formatting - PENDING
+
+I had not yet made any code changes for this new feature request.
+
+## 9. Optional Next Step
+
+**Next Step**: Create Notion-style block components and enhanced markdown renderer.
+
+**Relevant quote from conversation**:
+> "Maybe we could have the blocks the way Notion has blocks and then the planner can use any of the blocks it thinks would be helpful within each card, bc that way the cards can have to-do lists, headings, bulleted list, numbered list, toggle list, quote, divider, callouts, etc.. right?"
+
+**Specific tasks**:
+1. Create React components for each block type (Callout, Toggle, Todo, Quote, Divider)
+2. Extend markdown renderer or create custom block parser to detect block syntax like:
+   - `:::callout type="info"` for callouts
+   - `- [ ] Task` for todos
+   - `:::toggle Summary` for collapsible sections
+3. Update CSS for beautiful Notion-like styling
+4. Fix footer positioning in `EditableCard.jsx` to use absolute positioning at card bottom
+5. Add `max-height` and `overflow: hidden` for collapsed cards in `EditableCard.jsx`
+6. Update LLM prompt in `prompt.ts` to teach it block syntax.
+Please continue the conversation from where we left it off without asking the user any further questions. Continue with the last task that you were asked to work on.

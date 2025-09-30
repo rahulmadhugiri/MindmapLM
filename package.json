@@ -5,21 +5,35 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:graph-embeddings": "node scripts/test-graph-embeddings.js",
+    "test:assistant": "node scripts/test-assistant-api.js",
+    "fix:mindmap": "node scripts/fix-existing-mindmap.js",
+    "fix:mindmap-batch": "node scripts/batch-fix-mindmaps.js",
+    "debug:assistant": "node scripts/debug-assistant.js",
+    "test:demo": "node scripts/create-test-mindmap.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
+    "@opentelemetry/api": "^1.9.0",
     "d3-zoom": "^3.0.0",
+    "firebase": "^12.2.1",
+    "firebase-admin": "^13.5.0",
+    "isomorphic-dompurify": "^2.26.0",
     "lucide-react": "^0.542.0",
+    "marked": "^16.3.0",
     "next": "15.5.2",
     "openai": "^5.19.1",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/d3-zoom": "^3.0.8",
     "@types/node": "24.3.1",
     "@types/react": "19.1.12",
+    "dotenv": "^17.2.2",
+    "minimist": "^1.2.8",
     "typescript": "5.9.2"
   }
 }
