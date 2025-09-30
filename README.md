@@ -71,4 +71,74 @@ It combines real-time Firebase sync, Pinecone embeddings, graph-aware retrieval,
 ### Focus & Retrieval
 1. Pull last 10 behavior events + live card flags → compute per-card focus bias.  
 2. Embed the user prompt → Pinecone query (scoped by `userId + mindmapId`) → re-rank hits:  
+score = α·cosSim + β·focusBias + γ·graphBoost
+
+
+
+### Plan (ReAct loop)
+- LLM receives: prompt, ranked snippets (ids + short text), focus summary, budget caps.  
+- Returns either:
+- **JSON**:  
+ ```json
+ { "turnId": "...", "actions": [ { "op": "...", ... } ] }
+ ```
+- **ACTIONS DSL**:  
+ ```
+ create_card text="""...""" nearCardId=...
+ ```
+
+### Compile
+- Parse → validate against `Op` types  
+- Coalesce duplicate edits  
+- Guard rails: caps, no self-links, dedupe edges, only known cardIds  
+
+### Simulate
+- Apply on deep copy: enforce layout (no overlaps, clamp to world)  
+- Check graph validity & content sanity  
+- If fail → send diagnostics for repair pass  
+
+### Commit
+- On success → single Firestore batch writes cards/edges/viewport & emits behavior events  
+- Queue re-embeddings for changed nodes  
+
+### UI Refresh
+- Client reloads map state  
+- Pan to newest/touched card, flash it  
+
+---
+
+## Environment Setup
+
+Create `.env.local` from `.env.example` and set:
+
+```bash
+# OpenAI / Models
+OPENAI_API_KEY=...
+
+# Pinecone
+USE_PINECONE=true
+PINECONE_API_KEY=...
+PINECONE_INDEX_URL=https://YOUR_INDEX_HOST/vectors  # base index URL, not /query
+
+# Firebase Client
+NEXT_PUBLIC_FIREBASE_API_KEY=...
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=...
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=...
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=...
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
+NEXT_PUBLIC_FIREBASE_APP_ID=...
+
+# Firebase Admin (serverFirebase.ts)
+FIREBASE_PROJECT_ID=...
+FIREBASE_CLIENT_EMAIL=...
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+
+Note: Pinecone REST endpoints differ for query vs vectors/upsert. The code appends those internally, so set PINECONE_INDEX_URL to the base index URL.
+
+## Scripts
+
+pnpm dev     # run Next dev server
+pnpm build   # build
+pnpm start   # start production
+pnpm test    # integration / quick checks (if configured)
 
